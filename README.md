@@ -4,7 +4,7 @@
 
 An engineering-first framework for building, maintaining and validating a reproducible macOS development workstation with Bash.
 
-<p align="center">
+<p align="left">
   <a href="https://www.apple.com/macos/"><img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-black?logo=apple&style=flat-square" /></a>
   <a href="https://www.gnu.org/software/bash/"><img alt="Shell: Bash" src="https://img.shields.io/badge/shell-Bash-4EAA25?logo=gnu-bash&style=flat-square" /></a>
   <a href="https://github.com/SunnyJayaRaju/workstation-framework/actions/workflows/quality.yml"><img alt="CI: Shell Quality" src="https://img.shields.io/github/actions/workflow/status/SunnyJayaRaju/workstation-framework/quality.yml?branch=main&label=CI&style=flat-square" /></a>
