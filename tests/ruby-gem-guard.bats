@@ -724,11 +724,13 @@ EOF
     chmod +x "${RT}/bin/brew"
 
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
-    [ "$status" -eq 0 ]
+    ROUTINE_OUTPUT="$output"
+    ROUTINE_STATUS="$status"
+    [ "$ROUTINE_STATUS" -eq 0 ]
     run grep -q '^brew link --overwrite node' "${CALLS}"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"PASS  node and npx re-linked after topgrade"* ]]
-    [[ "$output" == *"PASS  node, npx linked and MCP handshakes pass"* ]]
+    [[ "$ROUTINE_OUTPUT" == *"PASS  node and npx re-linked after topgrade"* ]]
+    [[ "$ROUTINE_OUTPUT" == *"PASS  node, npx linked and MCP handshakes pass"* ]]
 }
 
 @test "mac-routine reports and exits 1 when damage predates the run" {
