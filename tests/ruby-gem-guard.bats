@@ -474,6 +474,7 @@ exit 0
 EOF
     chmod +x "${RT}/bin/brew"
     # opencode stub: handles service stop/start
+    # Ensure this is the ONLY opencode on PATH by putting RT/bin first
     cat >"${RT}/bin/opencode" <<EOF
 #!/bin/sh
 echo "opencode \$*" >> "${CALLS}"
@@ -485,10 +486,20 @@ case "\$1" in
       *) exit 0 ;;
     esac
     ;;
+  *)
+    exit 0
+    ;;
 esac
-exit 0
 EOF
     chmod +x "${RT}/bin/opencode"
+    # Ensure RT/bin is first in PATH so our stub is found before any system opencode
+    export PATH="${RT}/bin:${SHIM}:${FAKE_BIN_DIR}:/usr/bin:/bin"
+    # Verify our stub is the one that will be called
+    if [ "$(command -v opencode)" != "${RT}/bin/opencode" ]; then
+        echo "WARNING: opencode stub not first in PATH" >&2
+        echo "command -v opencode: $(command -v opencode)" >&2
+        echo "PATH: $PATH" >&2
+    fi
     # The MCP handshake probe is supplied by the private toolbox on the real
     # machine; a fixture stub keeps these tests about the routine itself.
     cat >"${RT}/mcp-check" <<'EOF'
@@ -575,22 +586,24 @@ EOF
 
 @test "mac-routine disables the Containers step when no runtime answers" {
     setup_routine
-    # `docker info` succeeds via the shim here, so remove the shim to model a
-    # Model a machine where a runtime is installed but STOPPED, by putting
-    # failing shims FIRST on PATH - not by removing the working one.
-    #
-    # The previous version deleted ${RT}/bin/docker and then relied on the
-    # runner happening to have no docker anywhere. On a runner that does have
-    # one, the test asserted nothing. Deleting is also not something a test in
-    # this suite should do.
-    local dead="${RT}/not-running"
-    mkdir -p "$dead"
-    local rt
-    for rt in docker podman orb orbctl; do
-        printf '#!/bin/sh\nexit 1\n' >"${dead}/${rt}"
-        chmod +x "${dead}/${rt}"
+    # Override the docker stub to simulate no runtime available.
+    # The setup_routine creates a working docker stub; we replace it with one
+    # that makes `docker info` fail, which is what the routine checks.
+    cat >"${RT}/bin/docker" <<'EOF'
+#!/bin/sh
+# Simulate docker installed but not running: `docker info` fails.
+case "$1" in
+  info) exit 1 ;;
+  *) exit 0 ;;
+esac
+EOF
+    chmod +x "${RT}/bin/docker"
+    # Also stub podman, orb, orbctl to fail for completeness
+    for rt in podman orb orbctl; do
+        printf '#!/bin/sh\nexit 1\n' >"${RT}/bin/${rt}"
+        chmod +x "${RT}/bin/${rt}"
     done
-    export PATH="${dead}:${PATH}"
+
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
     [ "$status" -eq 0 ]
     grep -q -- '--disable containers' "${RT}/calls"
