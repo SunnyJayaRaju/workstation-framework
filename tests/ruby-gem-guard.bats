@@ -430,20 +430,65 @@ setup_routine() {
     : >"$CALLS"
     # docker is a PROBE only: mac-routine calls `docker info` to decide whether
     # to disable the Containers step. Logging it would make the call log assert
-    # that a routine step ran.
+    # that a routine step ran. By default it exits 0 (runtime present).
     cat >"${RT}/bin/docker" <<'EOF'
 #!/bin/sh
 exit 0
 EOF
     chmod +x "${RT}/bin/docker"
-    for c in topgrade mo brew opencode; do
-        cat >"${RT}/bin/$c" <<EOF
+    # topgrade stub: records calls, can be overridden per-test
+    cat >"${RT}/bin/topgrade" <<EOF
 #!/bin/sh
-echo "$c \$*" >> "${CALLS}"
+echo "topgrade \$*" >> "${CALLS}"
 exit 0
 EOF
-        chmod +x "${RT}/bin/$c"
-    done
+    chmod +x "${RT}/bin/topgrade"
+    # mo clean stub: records calls, can be overridden per-test
+    cat >"${RT}/bin/mo" <<EOF
+#!/bin/sh
+echo "mo \$*" >> "${CALLS}"
+exit 0
+EOF
+    chmod +x "${RT}/bin/mo"
+    # brew stub: handles doctor, link, cleanup, cleanup -n
+    cat >"${RT}/bin/brew" <<EOF
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    # Default: no unlinked kegs
+    exit 0
+    ;;
+  link)
+    if [ "\$2" = "--overwrite" ] && [ "\$3" = "node" ]; then
+      echo "Linking /opt/homebrew/Cellar/node/26.14.0... 8 symlinks created." >> "${CALLS}"
+      exit 0
+    fi
+    exit 0
+    ;;
+  cleanup)
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+    chmod +x "${RT}/bin/brew"
+    # opencode stub: handles service stop/start
+    cat >"${RT}/bin/opencode" <<EOF
+#!/bin/sh
+echo "opencode \$*" >> "${CALLS}"
+case "\$1" in
+  service)
+    case "\$2" in
+      stop) exit 0 ;;
+      start) exit 0 ;;
+      *) exit 0 ;;
+    esac
+    ;;
+esac
+exit 0
+EOF
+    chmod +x "${RT}/bin/opencode"
     # The MCP handshake probe is supplied by the private toolbox on the real
     # machine; a fixture stub keeps these tests about the routine itself.
     cat >"${RT}/mcp-check" <<'EOF'
