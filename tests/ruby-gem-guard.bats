@@ -604,7 +604,11 @@ EOF
         chmod +x "${RT}/bin/${rt}"
     done
 
+    echo "DEBUG: CALLS before run:" >&3
+    cat "${CALLS}" >&3
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    echo "DEBUG: CALLS after run:" >&3
+    cat "${CALLS}" >&3
     [ "$status" -eq 0 ]
     grep -q -- '--disable containers' "${RT}/calls"
     [[ "$output" == *"no container runtime is answering"* ]]
@@ -728,7 +732,11 @@ exit 0
 EOF
     chmod +x "${RT}/bin/topgrade"
 
+    echo "DEBUG: CALLS before run:" >&3
+    cat "${CALLS}" >&3
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    echo "DEBUG: CALLS after run:" >&3
+    cat "${CALLS}" >&3
     [ "$status" -eq 0 ]
     [[ "$output" == *"NOTE after step: topgrade"* ]]
     [[ "$output" == *"a Ruby keg upgrade, not an override"* ]]
@@ -738,7 +746,11 @@ EOF
 
 @test "mac-routine stops the OpenCode service around mo clean and restarts it" {
     setup_routine
+    echo "DEBUG: CALLS before run:" >&3
+    cat "${CALLS}" >&3
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    echo "DEBUG: CALLS after run:" >&3
+    cat "${CALLS}" >&3
     [ "$status" -eq 0 ]
     STOP="$(grep -n '^opencode service stop' "${CALLS}" | cut -d: -f1 | head -1)"
     CLEAN="$(grep -n '^mo clean' "${CALLS}" | cut -d: -f1 | head -1)"
