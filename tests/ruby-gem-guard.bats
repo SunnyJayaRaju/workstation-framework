@@ -293,6 +293,26 @@ EOF
     [[ "$output" == *"brew link --overwrite"* ]]
 }
 
+@test "one unlinked keg counts as one, not as two matching lines" {
+    cat >"${SHIM}/brew" <<'EOF'
+#!/bin/sh
+[ "$1" = "doctor" ] && {
+    echo "Warning: You have unlinked kegs in your Cellar."
+    echo "Leaving kegs unlinked can lead to build-trouble."
+    echo ""
+    echo "Run \`brew link\` on these:"
+    echo "  node"
+    echo ""
+    exit 1
+}
+exit 0
+EOF
+    chmod +x "${SHIM}/brew"
+    run check rgh_brew_keg_problem_count
+    [ "$status" -eq 0 ]
+    [ "$output" = "1" ]
+}
+
 @test "a stale plugin pointing at a removed keg FAILs" {
     printf "require_relative '%s'\n" \
         "../../../../../../opt/homebrew/Cellar/ruby/4.0.7/lib/ruby/gems/4.0.0/gems/rdoc-7.0.4/lib/rubygems_plugin.rb" \
@@ -416,7 +436,7 @@ setup_routine() {
 exit 0
 EOF
     chmod +x "${RT}/bin/docker"
-    for c in topgrade mo brew; do
+    for c in topgrade mo brew opencode; do
         cat >"${RT}/bin/$c" <<EOF
 #!/bin/sh
 echo "$c \$*" >> "${CALLS}"
@@ -424,6 +444,15 @@ exit 0
 EOF
         chmod +x "${RT}/bin/$c"
     done
+    # The MCP handshake probe is supplied by the private toolbox on the real
+    # machine; a fixture stub keeps these tests about the routine itself.
+    cat >"${RT}/mcp-check" <<'EOF'
+#!/bin/sh
+echo "PASS  MCP handshakes answered (stub)"
+exit 0
+EOF
+    chmod +x "${RT}/mcp-check"
+    export MAC_ROUTINE_MCP_CHECK="${RT}/mcp-check"
     # Hermetic PATH: the shims, then the fixture's ruby/gem/brew stubs from
     # setup(), then the suite-wide fake bin from test_helper, then the system
     # utilities - and NOT /opt/homebrew. With the host
@@ -647,6 +676,59 @@ EOF
     [[ "$output" == *"a Ruby keg upgrade, not an override"* ]]
     [[ "$output" == *"PASS  gem 4.0.24 matches"* ]]
     [[ "$output" != *"STOPPED after step"* ]]
+}
+
+@test "mac-routine stops the OpenCode service around mo clean and restarts it" {
+    setup_routine
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -eq 0 ]
+    STOP="$(grep -n '^opencode service stop' "${CALLS}" | cut -d: -f1 | head -1)"
+    CLEAN="$(grep -n '^mo clean' "${CALLS}" | cut -d: -f1 | head -1)"
+    START="$(grep -n '^opencode service start' "${CALLS}" | cut -d: -f1 | head -1)"
+    [ -n "$STOP" ] && [ -n "$CLEAN" ] && [ -n "$START" ]
+    [ "$STOP" -lt "$CLEAN" ]
+    [ "$CLEAN" -lt "$START" ]
+    [[ "$output" == *"PASS  OpenCode service restarted after mo clean"* ]]
+}
+
+@test "mac-routine relinks node when topgrade leaves the keg unlinked" {
+    setup_routine
+    mkdir -p "${RT}/link" "${RT}/opt"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/opt/node"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/opt/npx"
+    chmod +x "${RT}/opt/node" "${RT}/opt/npx"
+    export MAC_ROUTINE_NODE_LINK_DIR="${RT}/link"
+    export MAC_ROUTINE_NODE_OPT_DIR="${RT}/opt"
+    cat >"${RT}/bin/brew" <<EOF
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    if [ ! -x "${RT}/link/node" ]; then
+      echo "Warning: You have unlinked kegs in your Cellar."
+      echo "Run \`brew link\` on these:"
+      echo "  node"
+      exit 1
+    fi
+    exit 0
+    ;;
+  link)
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/link/node"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/link/npx"
+    chmod +x "${RT}/link/node" "${RT}/link/npx"
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+    chmod +x "${RT}/bin/brew"
+
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -eq 0 ]
+    run grep -q '^brew link --overwrite node' "${CALLS}"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"PASS  node and npx re-linked after topgrade"* ]]
+    [[ "$output" == *"PASS  node, npx linked and MCP handshakes pass"* ]]
 }
 
 @test "mac-routine reports and exits 1 when damage predates the run" {

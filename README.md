@@ -341,19 +341,19 @@ No repository files need to be modified for temporary configuration changes.
 
 ## 🧰 Available Utilities
 
-| Script             | Description                                                                                                                       |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `backup.sh`        | Create timestamped backups of supported configuration files.                                                                      |
-| `check-project.sh` | Validate repository structure and required project files.                                                                         |
-| `repo-clean.sh`    | Remove temporary development artifacts safely.                                                                                    |
-| `doctor.sh`        | Diagnose framework and workstation health.                                                                                        |
-| `install.sh`       | Install framework utilities into the local environment.                                                                           |
-| `mac-routine.sh`   | Run topgrade, mo clean, brew doctor and brew cleanup in order, measuring root-owned files and the gem version between every step. |
-| `restore.sh`       | Restore the most recent configuration backup.                                                                                     |
-| `shell-quality.sh` | Run Bash validation, ShellCheck, and formatting checks.                                                                           |
-| `sync.sh`          | Verify synchronization with the remote Git repository.                                                                            |
-| `uninstall.sh`     | Remove framework utilities from the local system.                                                                                 |
-| `update.sh`        | Update an installed framework and perform validation.                                                                             |
+| Script             | Description                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `backup.sh`        | Create timestamped backups of supported configuration files.                                                                    |
+| `check-project.sh` | Validate repository structure and required project files.                                                                       |
+| `repo-clean.sh`    | Remove temporary development artifacts safely.                                                                                  |
+| `doctor.sh`        | Diagnose framework and workstation health.                                                                                      |
+| `install.sh`       | Install framework utilities into the local environment.                                                                         |
+| `mac-routine.sh`   | Run topgrade, mo clean, brew doctor and brew cleanup in order, measure root/gem drift, and prove node links and MCP handshakes. |
+| `restore.sh`       | Restore the most recent configuration backup.                                                                                   |
+| `shell-quality.sh` | Run Bash validation, ShellCheck, and formatting checks.                                                                         |
+| `sync.sh`          | Verify synchronization with the remote Git repository.                                                                          |
+| `uninstall.sh`     | Remove framework utilities from the local system.                                                                               |
+| `update.sh`        | Update an installed framework and perform validation.                                                                           |
 
 ## 💎 Ruby and Homebrew: Three Rules
 
@@ -439,6 +439,15 @@ At the end it runs the full health report and exits with its code: `0`
 everything clean, `1` the report printed a FAIL (damage existed or appeared),
 `2` usage error, `3` the routine stopped mid-way. Damage present **before**
 the run is therefore reported, not waved through.
+
+It also records the node link state before topgrade, re-links the node keg
+(`brew link --overwrite node`) if topgrade or `brew cleanup` leaves it
+unlinked, and stops the OpenCode background service around `mo clean` so the
+cleaner cannot delete a temp directory the service is still watching. The
+last line is `PASS  node, npx linked and MCP handshakes pass` (or `FAIL` with
+the reason). The handshake probe runs every enabled local MCP server from a
+clean environment; set `MAC_ROUTINE_MCP_CHECK` to another executable to
+replace that probe.
 
 It never calls `sudo`. It passes topgrade `--no-ask-retry` so the
 "Retry? (y)es/(N)o/(s)hell/(q)uit" prompt cannot hang it, and adds
