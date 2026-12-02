@@ -82,6 +82,10 @@ DRY_RUN=0
 # Steps that exited non-zero. The routine keeps going (a failed step is not
 # damage), but the final line must name them and the exit code must say so.
 FAILED_STEPS=()
+# Optional per-step timeout in seconds for steps that run through run_step and
+# are known to be able to block (brew cleanup today). 0 = unbounded, which is
+# the documented behaviour for interactive steps (topgrade, mo clean).
+RUN_STEP_LIMIT=0
 # PREV_* are forced empty here so an ambient exported variable of the same
 # name cannot seed drift_check with garbage: measure() seeds them from the
 # baseline on first use regardless.
@@ -216,7 +220,7 @@ ensure_node_linked() {
         return 0
     fi
     printf 'node unlinked after %s; running brew link --overwrite node\n' "$where"
-    if brew link --overwrite node && node_links_ok; then
+    if run_limited "${MAC_ROUTINE_LINK_TIMEOUT:-120}" brew link --overwrite node && node_links_ok; then
         printf 'PASS  node and npx re-linked after %s\n' "$where"
         return 0
     fi
@@ -291,6 +295,45 @@ check_node_and_mcp() {
 # A failing step is reported but does not stop the routine. Only ownership or
 # version drift counts as evidence of damage; the final health report decides
 # the exit code.
+# Run COMMAND under a process-group-aware timeout of TIMEOUT_S seconds.
+# bash 3.2 has no `timeout(1)`: emulate with a background job in its own
+# process group (`set -m`) and a group-scoped TERM -> KILL. Returns the
+# command's exit status, or 124 on timeout; the group is always cleaned up so
+# no grandchild is left behind.
+run_limited() {
+    local timeout_s="$1"
+    shift
+    local child=0 rc=0
+    set -m
+    "$@" &
+    child=$!
+    local waited=0
+    while kill -0 "$child" 2>/dev/null; do
+        sleep 1
+        waited=$((waited + 1))
+        [ "$waited" -ge "$timeout_s" ] && break
+    done
+    if kill -0 "$child" 2>/dev/null; then
+        kill -TERM -"$child" 2>/dev/null
+        local grace=0
+        while kill -0 "$child" 2>/dev/null && [ "$grace" -lt 5 ]; do
+            sleep 1
+            grace=$((grace + 1))
+        done
+        if kill -0 "$child" 2>/dev/null; then
+            kill -KILL -"$child" 2>/dev/null
+        fi
+        wait "$child"
+        rc=124
+        set +m
+        return "$rc"
+    fi
+    wait "$child"
+    rc=$?
+    set +m
+    return "$rc"
+}
+
 run_step() {
     local label="$1"
     shift
@@ -299,14 +342,23 @@ run_step() {
         printf '    (dry run: not executed)\n'
         return 0
     fi
-    "$@"
-    local rc=$?
+    local rc=0 start
+    start=$(date +%s)
+    if [ "${RUN_STEP_LIMIT:-0}" -gt 0 ]; then
+        run_limited "${RUN_STEP_LIMIT}" "$@"
+    else
+        "$@"
+    fi
+    rc=$?
     printf '    exit %d\n' "$rc"
+    printf '    elapsed %ds\n' "$(($(date +%s) - start))"
     [ "$rc" -eq 0 ] || FAILED_STEPS+=("$label")
     return 0
 }
 
 main() {
+    local started_at
+    started_at=$(date +%s)
     printf '=== %s: topgrade -> mo clean -> brew doctor -> brew cleanup ===\n' "$PROGRAM_NAME"
     [ "$DRY_RUN" = "1" ] && printf '(dry run: measurement only)\n'
 
@@ -388,21 +440,26 @@ main() {
     # fixes what it reports (e.g. broken symlinks). The final verdict is the
     # state after cleanup; the first finding is printed as a WARN.
     local doctor_first_rc=0
+    local doctor_first_start
+    doctor_first_start=$(date +%s)
     printf '\n==> brew doctor\n    $ env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor\n'
     if [ "$DRY_RUN" = "1" ]; then
         printf '    (dry run: not executed)\n'
     else
-        env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
+        run_limited "${MAC_ROUTINE_DOCTOR_TIMEOUT:-120}" env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
         doctor_first_rc=$?
         printf '    exit %d\n' "$doctor_first_rc"
     fi
+    printf '    elapsed %ds\n' "$(($(date +%s) - doctor_first_start))"
     measure
     drift_check 'brew doctor'
     show 'after brew doctor'
     accept
 
     # 4. brew cleanup
+    RUN_STEP_LIMIT="${MAC_ROUTINE_CLEANUP_TIMEOUT:-300}"
     run_step 'brew cleanup' brew cleanup
+    RUN_STEP_LIMIT=0
     measure
     drift_check 'brew cleanup'
     show 'after brew cleanup'
@@ -410,12 +467,15 @@ main() {
 
     # Re-check after cleanup; this result decides PASS/FAIL.
     local doctor_final_rc=0
+    local doctor_final_start
+    doctor_final_start=$(date +%s)
     printf '\n==> brew doctor (after cleanup)\n    $ env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor\n'
     if [ "$DRY_RUN" != "1" ]; then
-        env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
+        run_limited "${MAC_ROUTINE_DOCTOR_TIMEOUT:-120}" env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
         doctor_final_rc=$?
         printf '    exit %d\n' "$doctor_final_rc"
     fi
+    printf '    elapsed %ds\n' "$(($(date +%s) - doctor_final_start))"
     if [ "$doctor_first_rc" -ne 0 ] && [ "$doctor_final_rc" -eq 0 ]; then
         printf 'WARN  brew doctor found a problem before cleanup; cleanup fixed it\n'
     elif [ "$doctor_final_rc" -ne 0 ]; then
@@ -442,7 +502,11 @@ main() {
     else
         printf '\n=== %s finished; FAIL lines above - no ownership or version drift during the routine, but health is not clean ===\n' "$PROGRAM_NAME"
     fi
+    printf 'total elapsed %ds\n' "$(($(date +%s) - started_at))"
     exit "$health_rc"
 }
 
-main "$@"
+# Only run when executed directly, not when sourced (e.g. to test run_limited).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
+fi
