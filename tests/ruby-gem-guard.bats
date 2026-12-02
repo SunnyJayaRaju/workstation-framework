@@ -428,6 +428,16 @@ setup_routine() {
     mkdir -p "$RT/bin"
     CALLS="${RT}/calls"
     : >"$CALLS"
+    # Default node paths to fixtures: CI runners have no /opt/homebrew/bin/node,
+    # so without these the routine's ensure_node_linked fails in every test.
+    mkdir -p "${RT}/node-link" "${RT}/node-opt"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/node-link/node"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/node-link/npx"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/node-opt/node"
+    printf '#!/bin/sh\nexit 0\n' >"${RT}/node-opt/npx"
+    chmod +x "${RT}/node-link/node" "${RT}/node-link/npx" "${RT}/node-opt/node" "${RT}/node-opt/npx"
+    export MAC_ROUTINE_NODE_LINK_DIR="${RT}/node-link"
+    export MAC_ROUTINE_NODE_OPT_DIR="${RT}/node-opt"
     # docker is a PROBE only: mac-routine calls `docker info` to decide whether
     # to disable the Containers step. Logging it would make the call log assert
     # that a routine step ran. By default it exits 0 (runtime present).
@@ -604,11 +614,7 @@ EOF
         chmod +x "${RT}/bin/${rt}"
     done
 
-    echo "DEBUG: CALLS before run:" >&3
-    cat "${CALLS}" >&3
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
-    echo "DEBUG: CALLS after run:" >&3
-    cat "${CALLS}" >&3
     [ "$status" -eq 0 ]
     grep -q -- '--disable containers' "${RT}/calls"
     [[ "$output" == *"no container runtime is answering"* ]]
@@ -732,11 +738,7 @@ exit 0
 EOF
     chmod +x "${RT}/bin/topgrade"
 
-    echo "DEBUG: CALLS before run:" >&3
-    cat "${CALLS}" >&3
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
-    echo "DEBUG: CALLS after run:" >&3
-    cat "${CALLS}" >&3
     [ "$status" -eq 0 ]
     [[ "$output" == *"NOTE after step: topgrade"* ]]
     [[ "$output" == *"a Ruby keg upgrade, not an override"* ]]
@@ -746,11 +748,7 @@ EOF
 
 @test "mac-routine stops the OpenCode service around mo clean and restarts it" {
     setup_routine
-    echo "DEBUG: CALLS before run:" >&3
-    cat "${CALLS}" >&3
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
-    echo "DEBUG: CALLS after run:" >&3
-    cat "${CALLS}" >&3
     [ "$status" -eq 0 ]
     STOP="$(grep -n '^opencode service stop' "${CALLS}" | cut -d: -f1 | head -1)"
     CLEAN="$(grep -n '^mo clean' "${CALLS}" | cut -d: -f1 | head -1)"
