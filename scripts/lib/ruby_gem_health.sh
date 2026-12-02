@@ -234,8 +234,17 @@ rgh_brew_keg_problem_count() {
     # and homebrew-core/.git, because git opens them. No file content changes and
     # nothing is fetched. Two directory mtimes is not a tap update.
     out="$(HOMEBREW_NO_AUTO_UPDATE=1 brew doctor 2>&1)" || true
-    n=$(printf '%s' "$out" |
-        grep -icE 'unlinked|broken (link|symlink)|keg.*(not|un)(linked|readable)|Permission denied' || true)
+    # Count keg NAMES, not matching lines. On 2026-12-01 one unlinked keg
+    # (node) printed both "Warning: You have unlinked kegs" and the advice
+    # line, so a line-based grep reported "2 keg problem(s)". Only the
+    # indented formula lines are kegs; the warning and advice are not.
+    n=$(printf '%s\n' "$out" | awk '
+        /^Warning: .*kegs/ { active = 1; next }
+        /^Run `brew link` on these:/ { active = 1; next }
+        active && /^[[:space:]]*$/ { active = 0; next }
+        active && /^[[:space:]]+[A-Za-z0-9@._+-]+([[:space:]]+[0-9][^[:space:]]*)?[[:space:]]*$/ { n++ }
+        END { print n + 0 }
+    ')
     printf '%s' "${n:-0}"
 }
 

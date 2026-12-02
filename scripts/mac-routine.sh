@@ -192,6 +192,102 @@ containers_running() {
     docker info >/dev/null 2>&1
 }
 
+# /opt/homebrew/bin/node and npx are links into the node keg. An interrupted
+# upgrade or topgrade can leave the keg installed but unlinked, which breaks
+# every node-based MCP server. Repair it at the steps that can unlink kegs.
+NODE_LINK_DIR="${MAC_ROUTINE_NODE_LINK_DIR:-/opt/homebrew/bin}"
+NODE_OPT_DIR="${MAC_ROUTINE_NODE_OPT_DIR:-/opt/homebrew/opt/node/bin}"
+
+node_links_ok() {
+    [ -x "$NODE_LINK_DIR/node" ] && [ -x "$NODE_LINK_DIR/npx" ]
+}
+
+ensure_node_linked() {
+    local where="$1"
+    if [ "$DRY_RUN" = "1" ]; then
+        printf '(dry run: node link after %s not executed)\n' "$where"
+        return 0
+    fi
+    # The links ARE the observable state brew doctor reports on: when the keg
+    # is unlinked, /opt/homebrew/bin/node and npx do not exist. Checking them
+    # first also keeps this repair from running a second brew doctor.
+    if node_links_ok; then
+        printf 'PASS  node and npx linked after %s\n' "$where"
+        return 0
+    fi
+    printf 'node unlinked after %s; running brew link --overwrite node\n' "$where"
+    if brew link --overwrite node && node_links_ok; then
+        printf 'PASS  node and npx re-linked after %s\n' "$where"
+        return 0
+    fi
+    printf 'FAIL  node/npx still unlinked after %s\n' "$where"
+    FAILED_STEPS+=("node link after $where")
+    return 1
+}
+
+# The OpenCode service watches a T temp directory created at its startup.
+# mo clean can delete that directory while the service still holds it, so
+# the /reload endpoint then fails with DirectoryNotFoundError. Stopping the
+# service for that step is the same pattern already used for uv cache clean.
+OPENCODE_STOPPED_FOR_CLEAN=0
+
+stop_opencode_for_clean() {
+    if [ "$DRY_RUN" = "1" ]; then
+        printf '(dry run: opencode service stop/start not executed)\n'
+        return 0
+    fi
+    if ! command -v opencode >/dev/null 2>&1; then
+        printf 'INFO  opencode CLI not on PATH; cannot stop the service for mo clean\n'
+        return 0
+    fi
+    if opencode service stop; then
+        OPENCODE_STOPPED_FOR_CLEAN=1
+    else
+        printf 'FAIL  could not stop the OpenCode service before mo clean\n'
+        FAILED_STEPS+=("opencode service stop")
+    fi
+}
+
+start_opencode_after_clean() {
+    [ "$DRY_RUN" = "1" ] && return 0
+    [ "$OPENCODE_STOPPED_FOR_CLEAN" = "1" ] || return 0
+    if opencode service start; then
+        printf 'PASS  OpenCode service restarted after mo clean\n'
+    else
+        printf 'FAIL  could not restart the OpenCode service after mo clean\n'
+        FAILED_STEPS+=("opencode service start")
+    fi
+    OPENCODE_STOPPED_FOR_CLEAN=0
+}
+
+# Final proof, printed as one line so the routine's result is unambiguous.
+check_node_and_mcp() {
+    local bad=0
+    local checker="${MAC_ROUTINE_MCP_CHECK:-$HOME/Developer/Workstation-Checks-And-Automation/scripts/mcp-handshake-check.py}"
+    if [ ! -x "$NODE_OPT_DIR/node" ] || [ ! -x "$NODE_OPT_DIR/npx" ]; then
+        printf 'FAIL  node, npx linked and MCP handshakes pass: opt binaries missing\n'
+        FAILED_STEPS+=("node opt binaries")
+        bad=1
+    elif [ -x "$checker" ] || [ -f "$checker" ]; then
+        if [ -x "$checker" ]; then
+            "$checker" --timeout 90 || bad=1
+        else
+            python3 "$checker" --timeout 90 || bad=1
+        fi
+        [ "$bad" -eq 0 ] || FAILED_STEPS+=("MCP handshakes")
+    else
+        printf 'FAIL  MCP handshake checker missing: %s\n' "$checker"
+        FAILED_STEPS+=("MCP handshake checker")
+        bad=1
+    fi
+    if [ "$bad" -eq 0 ]; then
+        printf 'PASS  node, npx linked and MCP handshakes pass\n'
+    else
+        printf 'FAIL  node, npx linked and MCP handshakes pass\n'
+    fi
+    return "$bad"
+}
+
 # A failing step is reported but does not stop the routine. Only ownership or
 # version drift counts as evidence of damage; the final health report decides
 # the exit code.
@@ -232,11 +328,15 @@ main() {
         printf '\n(no container runtime is answering; Containers step disabled to avoid the retry prompt)\n'
         tg+=(--disable containers)
     fi
+    local node_linked_before
+    if node_links_ok; then node_linked_before='linked'; else node_linked_before='unlinked'; fi
+    printf 'node state before topgrade: %s\n' "$node_linked_before"
     run_step 'topgrade' "${tg[@]}"
     measure
     drift_check topgrade
     show 'after topgrade'
     accept
+    ensure_node_linked 'topgrade'
 
     # 2. mo clean. Not time-boxed: it prompts, and this wrapper will not answer
     #    for the user. Mole refuses to run as root by itself.
@@ -247,6 +347,7 @@ main() {
     # point it at a missing path so the guard is not exercised.
     local bin_guard="${MAC_ROUTINE_BIN_GUARD:-$HOME/.config/opencode/bin/bin-guard}"
     local stashed=0 skip_mo=0
+    stop_opencode_for_clean
     if [ "$DRY_RUN" != "1" ] && [ -x "$bin_guard" ]; then
         if "$bin_guard" stash; then
             stashed=1
@@ -262,9 +363,10 @@ main() {
         "$bin_guard" restore || printf 'bin-guard: RESTORE FAILED - check ~/.local/state/opencode/bin-guard-hold\n' >&2
         stashed=0
     }
-    trap restore_bin_items EXIT
-    trap 'restore_bin_items; exit 130' INT
-    trap 'restore_bin_items; exit 143' TERM
+    # An aborted routine must not leave the service stopped either.
+    trap 'restore_bin_items; start_opencode_after_clean' EXIT
+    trap 'restore_bin_items; start_opencode_after_clean; exit 130' INT
+    trap 'restore_bin_items; start_opencode_after_clean; exit 143' TERM
     if [ "$skip_mo" -eq 1 ]; then
         printf '    (mo clean skipped: Bin could not be listed)\n'
     else
@@ -272,6 +374,7 @@ main() {
     fi
     restore_bin_items
     trap - EXIT INT TERM
+    start_opencode_after_clean
     measure
     drift_check 'mo clean'
     show 'after mo clean'
@@ -289,10 +392,14 @@ main() {
     measure
     drift_check 'brew cleanup'
     show 'after brew cleanup'
+    ensure_node_linked 'brew cleanup'
 
     printf '\n==> final Ruby/gem health\n'
     rgh_report
     local health_rc=$?
+    if [ "$DRY_RUN" != "1" ]; then
+        check_node_and_mcp || health_rc=1
+    fi
     local failed=''
     if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
         failed="$(printf '%s, ' "${FAILED_STEPS[@]}")"
