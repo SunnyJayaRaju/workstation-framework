@@ -323,7 +323,11 @@ main() {
     # mid-routine; an OS upgrade is a policy decision, not part of maintenance.
     local tg=(topgrade --yes --no-ask-retry
         --disable gem --disable ruby_gems --disable microsoft_office
-        --disable system)
+        --disable system --disable node)
+    # npm is owned by the Homebrew node keg. topgrade's `node` step runs
+    # `npm update --location=global`, which writes into Homebrew's lib tree and
+    # produced broken man symlinks in the 2026-12-01 routine. Homebrew stays the
+    # only manager of its own node/npm.
     if ! containers_running; then
         printf '\n(no container runtime is answering; Containers step disabled to avoid the retry prompt)\n'
         tg+=(--disable containers)
@@ -380,8 +384,18 @@ main() {
     show 'after mo clean'
     accept
 
-    # 3. brew doctor
-    run_step 'brew doctor' env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
+    # 3. brew doctor. Its first result is informational: brew cleanup often
+    # fixes what it reports (e.g. broken symlinks). The final verdict is the
+    # state after cleanup; the first finding is printed as a WARN.
+    local doctor_first_rc=0
+    printf '\n==> brew doctor\n    $ env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor\n'
+    if [ "$DRY_RUN" = "1" ]; then
+        printf '    (dry run: not executed)\n'
+    else
+        env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
+        doctor_first_rc=$?
+        printf '    exit %d\n' "$doctor_first_rc"
+    fi
     measure
     drift_check 'brew doctor'
     show 'after brew doctor'
@@ -393,6 +407,21 @@ main() {
     drift_check 'brew cleanup'
     show 'after brew cleanup'
     ensure_node_linked 'brew cleanup'
+
+    # Re-check after cleanup; this result decides PASS/FAIL.
+    local doctor_final_rc=0
+    printf '\n==> brew doctor (after cleanup)\n    $ env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor\n'
+    if [ "$DRY_RUN" != "1" ]; then
+        env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
+        doctor_final_rc=$?
+        printf '    exit %d\n' "$doctor_final_rc"
+    fi
+    if [ "$doctor_first_rc" -ne 0 ] && [ "$doctor_final_rc" -eq 0 ]; then
+        printf 'WARN  brew doctor found a problem before cleanup; cleanup fixed it\n'
+    elif [ "$doctor_final_rc" -ne 0 ]; then
+        printf 'FAIL  brew doctor still reports a problem after cleanup\n'
+        FAILED_STEPS+=('brew doctor after cleanup')
+    fi
 
     printf '\n==> final Ruby/gem health\n'
     rgh_report

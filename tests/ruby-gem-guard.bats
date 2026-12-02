@@ -923,3 +923,54 @@ EOF
     run bash -c '[ -e "$1/scripts/verify-setup.sh" ]' _ "$PROJECT_ROOT"
     [ "$status" -ne 0 ]
 }
+
+@test "brew doctor problem fixed by cleanup is a WARN, not a FAILED step" {
+    setup_routine
+    local marker="${RT}/cleanup-done"
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    if [ -f "${marker}" ]; then exit 0; else echo "Warning: broken symlinks"; exit 1; fi
+    ;;
+  cleanup)
+    touch "${marker}"
+    exit 0
+    ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WARN  brew doctor found a problem before cleanup; cleanup fixed it"* ]]
+    [[ "$output" == *"finished; no ownership or version drift at any step"* ]]
+}
+
+@test "brew doctor problem remaining after cleanup is a FAILED step" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor) echo "Warning: broken symlinks"; exit 1 ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+    [[ "$output" == *"finished WITH FAILED STEPS"* ]]
+}
+
+@test "topgrade disables the node step so Homebrew owns npm" {
+    setup_routine
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    grep -q -- '--disable node' "${RT}/calls"
+    grep -q -- '--disable gem' "${RT}/calls"
+}
