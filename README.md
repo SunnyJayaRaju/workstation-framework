@@ -444,10 +444,14 @@ It also records the node link state before topgrade, re-links the node keg
 (`brew link --overwrite node`) if topgrade or `brew cleanup` leaves it
 unlinked, and stops the OpenCode background service around `mo clean` so the
 cleaner cannot delete a temp directory the service is still watching. The
-last line is `PASS  node, npx linked and MCP handshakes pass` (or `FAIL` with
-the reason). The handshake probe runs every enabled local MCP server from a
-clean environment; set `MAC_ROUTINE_MCP_CHECK` to another executable to
-replace that probe.
+final verdict is taken from a second `brew doctor` run after cleanup: if the
+first doctor found a problem that cleanup fixed, the routine prints a WARN;
+if the problem remains, it is a FAILED step. topgrade's `node` step is disabled
+so Homebrew stays the only manager of its own node/npm. The last line is
+`PASS  node, npx linked and MCP handshakes pass` (or `FAIL` with the reason).
+The handshake probe runs every enabled local MCP server from a clean
+environment; set `MAC_ROUTINE_MCP_CHECK` to another executable to replace that
+probe.
 
 It never calls `sudo`. It passes topgrade `--no-ask-retry` so the
 "Retry? (y)es/(N)o/(s)hell/(q)uit" prompt cannot hang it, and adds
