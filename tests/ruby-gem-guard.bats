@@ -974,3 +974,78 @@ BREW
     grep -q -- '--disable node' "${RT}/calls"
     grep -q -- '--disable gem' "${RT}/calls"
 }
+
+# ===========================================================================
+# Process-group-aware time limits + step timing.
+# ===========================================================================
+
+@test "run_limited kills a blocking command in its own process group and leaves no grandchild" {
+    local blocker="${BATS_TEST_TMPDIR}/blocker"
+    cat >"$blocker" <<'EOF'
+#!/bin/bash
+sleep 900 &
+wait
+EOF
+    chmod +x "$blocker"
+    local harness="${BATS_TEST_TMPDIR}/run-limited-harness"
+    cat >"$harness" <<EOF
+#!/bin/bash
+source "${SCRIPTS_DIR}/mac-routine.sh"
+run_limited 2 "${blocker}"
+echo rc=\$?
+EOF
+    chmod +x "$harness"
+    local out
+    out="$(bash "$harness")"
+    [[ "$out" == *"rc=124"* ]]
+    # no `sleep 900` left behind anywhere
+    if ps -eo args | grep -E '(^|[^a-z])sleep 900' | grep -v grep; then return 1; fi
+}
+
+@test "mac-routine bounds brew cleanup with a process-group-aware timeout" {
+    setup_routine
+    # brew cleanup blocks forever AND spawns a grandchild holding its output
+    cat >"${RT}/bin/brew" <<EOF
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  cleanup)
+    sleep 900 &
+    wait
+    ;;
+  doctor) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+EOF
+    chmod +x "${RT}/bin/brew"
+    run env MAC_ROUTINE_CLEANUP_TIMEOUT=2 bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"WITH FAILED STEPS"* ]]
+    [[ "$output" == *"brew cleanup"* ]]
+    if ps -eo args | grep -E '(^|[^a-z])sleep 900' | grep -v grep; then return 1; fi
+}
+
+@test "an interrupted run still restores bin-guard and restarts the service" {
+    setup_routine
+    cat >"${RT}/bin/mo" <<EOF
+#!/bin/sh
+echo "mo \$*" >> "${CALLS}"
+kill -INT \$PPID
+exit 0
+EOF
+    chmod +x "${RT}/bin/mo"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -eq 130 ]
+    run grep -q '^opencode service stop' "${CALLS}"
+    [ "$status" -eq 0 ]
+    run grep -q '^opencode service start' "${CALLS}"
+    [ "$status" -eq 0 ]
+}
+
+@test "mac-routine prints elapsed per step and a total at the end" {
+    setup_routine
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [[ "$output" == *"elapsed "* ]]
+    [[ "$output" == *"total elapsed "* ]]
+}
