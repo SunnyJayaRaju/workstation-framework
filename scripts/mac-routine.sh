@@ -404,9 +404,6 @@ main() {
     # a recorded run had the macOS system-update step auto-consent through
     # --yes to downloading a full macOS upgrade and prompt for a password
     # mid-routine; an OS upgrade is a policy decision, not part of maintenance.
-    # The step goes through run_limited (bounded by default) so Ctrl-C is
-    # handled by the routine's process-group handler, not left to topgrade's
-    # interrupt-then-retry prompt path.
     local tg=(topgrade --yes --no-ask-retry
         --disable gem --disable ruby_gems --disable microsoft_office
         --disable system --disable node)
@@ -421,7 +418,7 @@ main() {
     local node_linked_before
     if node_links_ok; then node_linked_before='linked'; else node_linked_before='unlinked'; fi
     printf 'node state before topgrade: %s\n' "$node_linked_before"
-    RUN_STEP_LIMIT="${MAC_ROUTINE_TOPGRADE_TIMEOUT:-86400}" run_step 'topgrade' "${tg[@]}"
+    run_step 'topgrade' "${tg[@]}"
     measure
     drift_check topgrade
     show 'after topgrade'

@@ -640,8 +640,9 @@ EOF
 @test "mac-routine passes the exact topgrade argument list" {
     setup_routine
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
-    # The interrupt-proof argument list: --no-ask-retry (no retry prompt) and the
-    # disable set that keeps Homebrew owning node/npm and blocking sudo upgrades.
+    # The exact topgrade argument list of the direct (foreground) step call:
+    # --no-ask-retry (no retry prompt on ordinary failures) and the disable set
+    # that keeps Homebrew owning node/npm and blocking sudo upgrades.
     grep -q 'topgrade --yes --no-ask-retry --disable gem --disable ruby_gems --disable microsoft_office --disable system --disable node' "${RT}/calls"
 }
 

@@ -461,6 +461,8 @@ auto-consent through `--yes` to downloading a full macOS upgrade and prompt
 for a password mid-routine. An OS upgrade is a deliberate decision, not part
 of this routine.
 
+If you press Ctrl-C during topgrade, topgrade itself asks the Retry? (y)es/(N)o/(s)hell/(q)uit question and waits for you; answer N to stop.
+
 The `mo clean` step empties the Trash when its process has Full Disk Access.
 Before it runs, the bin-guard stashes unexpired `REMOVE-AFTER-YYYY-MM-DD
 <name>` items out of the Trash and restores them afterwards; if the Bin
