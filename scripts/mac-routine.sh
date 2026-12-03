@@ -295,18 +295,45 @@ check_node_and_mcp() {
 # A failing step is reported but does not stop the routine. Only ownership or
 # version drift counts as evidence of damage; the final health report decides
 # the exit code.
+# A signal received while a limited step is running must stop that step's
+# whole process group, not just the shell: the child runs in its own group.
+# Reads run_limited's locals (bash dynamic scope), restores the caller's traps
+# and exits with the conventional 128+signal status.
+run_limited_interrupted() {
+    local code="$1" grace=0
+    trap - INT TERM
+    if [ "${child:-0}" -gt 0 ] && kill -0 "$child" 2>/dev/null; then
+        kill -TERM -"$child" 2>/dev/null
+        while kill -0 "$child" 2>/dev/null && [ "$grace" -lt 5 ]; do
+            sleep 1
+            grace=$((grace + 1))
+        done
+        kill -KILL -"$child" 2>/dev/null
+    fi
+    wait "$child" 2>/dev/null
+    if [ -n "${prev_int:-}" ]; then eval "$prev_int"; else trap - INT; fi
+    if [ -n "${prev_term:-}" ]; then eval "$prev_term"; else trap - TERM; fi
+    exit "$code"
+}
+
 # Run COMMAND under a process-group-aware timeout of TIMEOUT_S seconds.
 # bash 3.2 has no `timeout(1)`: emulate with a background job in its own
 # process group (`set -m`) and a group-scoped TERM -> KILL. Returns the
 # command's exit status, or 124 on timeout; the group is always cleaned up so
-# no grandchild is left behind.
+# no grandchild is left behind. INT/TERM received while waiting are cleaned up
+# the same way, then exit 130/143.
 run_limited() {
     local timeout_s="$1"
     shift
     local child=0 rc=0
+    local prev_int prev_term
+    prev_int="$(trap -p INT)"
+    prev_term="$(trap -p TERM)"
     set -m
     "$@" &
     child=$!
+    trap 'run_limited_interrupted 130' INT
+    trap 'run_limited_interrupted 143' TERM
     local waited=0
     while kill -0 "$child" 2>/dev/null; do
         sleep 1
@@ -325,11 +352,13 @@ run_limited() {
         fi
         wait "$child"
         rc=124
-        set +m
-        return "$rc"
+    else
+        wait "$child"
+        rc=$?
     fi
-    wait "$child"
-    rc=$?
+    trap - INT TERM
+    [ -n "$prev_int" ] && eval "$prev_int"
+    [ -n "$prev_term" ] && eval "$prev_term"
     set +m
     return "$rc"
 }
