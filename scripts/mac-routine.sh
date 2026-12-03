@@ -249,6 +249,11 @@ stop_opencode_for_clean() {
     else
         printf 'FAIL  could not stop the OpenCode service before mo clean\n'
         FAILED_STEPS+=("opencode service stop")
+        # A stop that does not complete must not strand the routine: the service
+        # is then expected to still be running, and the routine restarts it after
+        # mo clean either way. The final health report keeps the FAIL.
+        printf 'WARN  opencode service stop did not complete; routine continues and restarts the service after mo clean\n'
+        OPENCODE_STOPPED_FOR_CLEAN=1
     fi
 }
 
@@ -292,9 +297,6 @@ check_node_and_mcp() {
     return "$bad"
 }
 
-# A failing step is reported but does not stop the routine. Only ownership or
-# version drift counts as evidence of damage; the final health report decides
-# the exit code.
 # A signal received while a limited step is running must stop that step's
 # whole process group, not just the shell: the child runs in its own group.
 # Reads run_limited's locals (bash dynamic scope), restores the caller's traps
@@ -402,6 +404,9 @@ main() {
     # a recorded run had the macOS system-update step auto-consent through
     # --yes to downloading a full macOS upgrade and prompt for a password
     # mid-routine; an OS upgrade is a policy decision, not part of maintenance.
+    # The step goes through run_limited (bounded by default) so Ctrl-C is
+    # handled by the routine's process-group handler, not left to topgrade's
+    # interrupt-then-retry prompt path.
     local tg=(topgrade --yes --no-ask-retry
         --disable gem --disable ruby_gems --disable microsoft_office
         --disable system --disable node)
@@ -416,7 +421,7 @@ main() {
     local node_linked_before
     if node_links_ok; then node_linked_before='linked'; else node_linked_before='unlinked'; fi
     printf 'node state before topgrade: %s\n' "$node_linked_before"
-    run_step 'topgrade' "${tg[@]}"
+    RUN_STEP_LIMIT="${MAC_ROUTINE_TOPGRADE_TIMEOUT:-86400}" run_step 'topgrade' "${tg[@]}"
     measure
     drift_check topgrade
     show 'after topgrade'

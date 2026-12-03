@@ -461,6 +461,14 @@ auto-consent through `--yes` to downloading a full macOS upgrade and prompt
 for a password mid-routine. An OS upgrade is a deliberate decision, not part
 of this routine.
 
+The `mo clean` step empties the Trash when its process has Full Disk Access.
+Before it runs, the bin-guard stashes unexpired `REMOVE-AFTER-YYYY-MM-DD
+<name>` items out of the Trash and restores them afterwards; if the Bin
+cannot be listed (macOS privacy denial) the routine skips the Trash cleanup
+rather than emptying it unprotected. An expired `REMOVE-AFTER-*` item is
+emptied with the rest. No behaviour change was needed: the existing guard and
+documentation already covered this.
+
 Two prompts can still appear, and both are yours to answer: `mo clean`'s
 admin check, and a Homebrew cask upgrade asking for your password to remove
 an app's auto-update service. The routine waits for you — a recorded run

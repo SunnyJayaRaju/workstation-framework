@@ -637,6 +637,14 @@ EOF
     grep -q -- '--no-ask-retry' "${RT}/calls"
 }
 
+@test "mac-routine passes the exact topgrade argument list" {
+    setup_routine
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    # The interrupt-proof argument list: --no-ask-retry (no retry prompt) and the
+    # disable set that keeps Homebrew owning node/npm and blocking sudo upgrades.
+    grep -q 'topgrade --yes --no-ask-retry --disable gem --disable ruby_gems --disable microsoft_office --disable system --disable node' "${RT}/calls"
+}
+
 @test "mac-routine names a failed step and exits non-zero" {
     setup_routine
     cat >"${RT}/bin/topgrade" <<EOF
@@ -757,6 +765,36 @@ EOF
     [ "$STOP" -lt "$CLEAN" ]
     [ "$CLEAN" -lt "$START" ]
     [[ "$output" == *"PASS  OpenCode service restarted after mo clean"* ]]
+}
+
+@test "a failed opencode service stop still restarts the service after mo clean" {
+    setup_routine
+    cat >"${RT}/bin/opencode" <<EOF
+#!/bin/sh
+echo "opencode \$*" >> "${CALLS}"
+case "\$1" in
+  service)
+    case "\$2" in
+      stop) exit 1 ;;
+      start) exit 0 ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  *)
+    exit 0
+    ;;
+esac
+EOF
+    chmod +x "${RT}/bin/opencode"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  could not stop the OpenCode service before mo clean"* ]]
+    STOP="$(grep -n '^opencode service stop' "${CALLS}" | cut -d: -f1 | head -1)"
+    CLEAN="$(grep -n '^mo clean' "${CALLS}" | cut -d: -f1 | head -1)"
+    START="$(grep -n '^opencode service start' "${CALLS}" | cut -d: -f1 | head -1)"
+    [ -n "$STOP" ] && [ -n "$CLEAN" ] && [ -n "$START" ]
+    [ "$STOP" -lt "$CLEAN" ]
+    [ "$CLEAN" -lt "$START" ]
 }
 
 @test "mac-routine relinks node when topgrade leaves the keg unlinked" {
