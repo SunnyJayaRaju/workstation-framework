@@ -1002,6 +1002,69 @@ EOF
     if ps -eo args | grep -E '(^|[^a-z])sleep 900' | grep -v grep; then return 1; fi
 }
 
+# Sending INT/TERM while run_limited waits must stop the limited step's whole
+# process group, not just the shell. The timer is a child of the harness on
+# purpose: a script started as a background job inherits SIGINT ignored, so an
+# external `kill -INT` would never reach a trap.
+wait_gone() {
+    local pid="$1" i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        kill -0 "$pid" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    return 1
+}
+
+assert_limited_signal() {
+    local sig="$1" want="$2"
+    local dir="${BATS_TEST_TMPDIR}/${sig}"
+    mkdir -p "$dir"
+    cat >"$dir/blocker" <<EOF
+#!/bin/bash
+echo \$\$ >"$dir/child.pid"
+sleep 917 &
+echo \$! >"$dir/grandchild.pid"
+wait
+EOF
+    chmod +x "$dir/blocker"
+    cat >"$dir/harness" <<EOF
+#!/bin/bash
+# Fire only after the blocker and its child have recorded their pids.
+( while [ ! -s "$dir/child.pid" ] || [ ! -s "$dir/grandchild.pid" ]; do sleep 0.05; done
+  kill -${sig} \$\$ ) &
+source "${SCRIPTS_DIR}/mac-routine.sh"
+# Keep the step's output off the test runner's pipe: an orphaned child would
+# otherwise hold the pipe open and hang the suite instead of failing an
+# assertion.
+run_limited 30 "$dir/blocker" >"$dir/limited.out" 2>&1
+echo "rc=\$?"
+EOF
+    chmod +x "$dir/harness"
+    run bash "$dir/harness"
+    [ "$status" -eq "$want" ]
+    local child grandchild
+    child="$(cat "$dir/child.pid")"
+    grandchild="$(cat "$dir/grandchild.pid")"
+    if ! wait_gone "$child"; then
+        echo "orphaned limited child still running: $(ps -p "$child" -o args=)" >&2
+        kill -KILL -"$child" 2>/dev/null
+        return 1
+    fi
+    if ! wait_gone "$grandchild"; then
+        echo "orphaned grandchild still running: $(ps -p "$grandchild" -o args=)" >&2
+        kill -KILL "$grandchild" 2>/dev/null
+        return 1
+    fi
+}
+
+@test "SIGINT during a limited step kills its process group and exits 130" {
+    assert_limited_signal INT 130
+}
+
+@test "SIGTERM during a limited step kills its process group and exits 143" {
+    assert_limited_signal TERM 143
+}
+
 @test "mac-routine bounds brew cleanup with a process-group-aware timeout" {
     setup_routine
     # brew cleanup blocks forever AND spawns a grandchild holding its output
