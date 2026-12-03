@@ -249,6 +249,11 @@ stop_opencode_for_clean() {
     else
         printf 'FAIL  could not stop the OpenCode service before mo clean\n'
         FAILED_STEPS+=("opencode service stop")
+        # A stop that does not complete must not strand the routine: the service
+        # is then expected to still be running, and the routine restarts it after
+        # mo clean either way. The final health report keeps the FAIL.
+        printf 'WARN  opencode service stop did not complete; routine continues and restarts the service after mo clean\n'
+        OPENCODE_STOPPED_FOR_CLEAN=1
     fi
 }
 
@@ -292,9 +297,6 @@ check_node_and_mcp() {
     return "$bad"
 }
 
-# A failing step is reported but does not stop the routine. Only ownership or
-# version drift counts as evidence of damage; the final health report decides
-# the exit code.
 # A signal received while a limited step is running must stop that step's
 # whole process group, not just the shell: the child runs in its own group.
 # Reads run_limited's locals (bash dynamic scope), restores the caller's traps
