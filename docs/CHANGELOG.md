@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/) and follo
 
 ---
 
-## [Unreleased]
+## [2.5.0] - 2026-12-06
 
-Follow-ups landed since 2.4.0. They ship with the next version bump.
+Minor release: follow-ups since 2.4.0, no removals.
 
 ### Changed
 

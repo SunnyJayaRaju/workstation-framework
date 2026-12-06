@@ -11,7 +11,7 @@ An engineering-first framework for building, maintaining and validating a reprod
   <a href="https://www.shellcheck.net/"><img alt="ShellCheck: enabled" src="https://img.shields.io/badge/ShellCheck-enabled-4EAA25?logo=shellcheck&logoColor=white&style=flat-square" /></a>
   <a href="https://github.com/bats-core/bats-core"><img alt="Bats: enabled" src="https://img.shields.io/badge/Bats-enabled-4EAA25?logo=bats&logoColor=white&style=flat-square" /></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/SunnyJayaRaju/workstation-framework?style=flat-square" /></a>
-  <a href="https://github.com/SunnyJayaRaju/workstation-framework/releases"><img alt="Version: v2.4.0" src="https://img.shields.io/badge/version-v2.4.0-blue?style=flat-square" /></a>
+  <a href="https://github.com/SunnyJayaRaju/workstation-framework/releases"><img alt="Version: v2.5.0" src="https://img.shields.io/badge/version-v2.5.0-blue?style=flat-square" /></a>
 </p>
 
 The full setup steps are in [Installation](#-installation).
@@ -207,7 +207,7 @@ flowchart LR
 
 ## 🚀 Current Release
 
-**Version:** **v2.4.0**
+**Version:** **v2.5.0**
 
 ### Highlights
 
