@@ -406,11 +406,13 @@ main() {
     # mid-routine; an OS upgrade is a policy decision, not part of maintenance.
     local tg=(topgrade --yes --no-ask-retry
         --disable gem --disable ruby_gems --disable microsoft_office
-        --disable system --disable node)
+        --disable system --disable node --disable pipx)
     # npm is owned by the Homebrew node keg. topgrade's `node` step runs
     # `npm update --location=global`, which writes into Homebrew's lib tree and
     # produced broken man symlinks in the 2026-12-01 routine. Homebrew stays the
-    # only manager of its own node/npm.
+    # only manager of its own node/npm. The pipx step is disabled because pipx
+    # manages no packages here; it would only start Homebrew's Python 3.15 and
+    # contact package indexes for no benefit.
     if ! containers_running; then
         printf '\n(no container runtime is answering; Containers step disabled to avoid the retry prompt)\n'
         tg+=(--disable containers)

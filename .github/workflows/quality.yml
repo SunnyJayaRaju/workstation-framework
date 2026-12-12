@@ -93,8 +93,8 @@ jobs:
           shfmt_version="$(shfmt --version | sed 's/^v//')"
           bats_version="$(bats --version | awk '{print $NF}')"
 
-          test "$shellcheck_version" = "0.11.0" || {
-            echo "shellcheck $shellcheck_version, expected 0.11.0" >&2; exit 1; }
+          test "$shellcheck_version" = "0.12.0" || {
+            echo "shellcheck $shellcheck_version, expected 0.12.0" >&2; exit 1; }
           test "$shfmt_version" = "3.14.1" || {
             echo "shfmt $shfmt_version, expected 3.14.1" >&2; exit 1; }
           test "$bats_version" = "1.14.0" || {

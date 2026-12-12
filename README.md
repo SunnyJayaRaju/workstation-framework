@@ -451,7 +451,8 @@ tap-name notice: when the only warnings say a tapped formula or cask shares a
 name with core, the routine prints an INFO line naming them and does not fail,
 because those notices are for Homebrew maintainers and the taps stay installed.
 Any other warning still fails the step. topgrade's `node` step is disabled
-so Homebrew stays the only manager of its own node/npm. The last line is
+so Homebrew stays the only manager of its own node/npm; its `pipx` step is
+disabled because pipx manages no packages here. The last line is
 `PASS  node, npx linked and MCP handshakes pass` (or `FAIL` with the reason).
 The handshake probe runs every enabled local MCP server from a clean
 environment; set `MAC_ROUTINE_MCP_CHECK` to another executable to replace that

@@ -643,7 +643,7 @@ EOF
     # The exact topgrade argument list of the direct (foreground) step call:
     # --no-ask-retry (no retry prompt on ordinary failures) and the disable set
     # that keeps Homebrew owning node/npm and blocking sudo upgrades.
-    grep -q 'topgrade --yes --no-ask-retry --disable gem --disable ruby_gems --disable microsoft_office --disable system --disable node' "${RT}/calls"
+    grep -q 'topgrade --yes --no-ask-retry --disable gem --disable ruby_gems --disable microsoft_office --disable system --disable node --disable pipx' "${RT}/calls"
 }
 
 @test "mac-routine names a failed step and exits non-zero" {
@@ -1163,6 +1163,12 @@ BREW
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
     grep -q -- '--disable node' "${RT}/calls"
     grep -q -- '--disable gem' "${RT}/calls"
+}
+
+@test "topgrade disables the pipx step" {
+    setup_routine
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    grep -q -- '--disable pipx' "${RT}/calls"
 }
 
 # ===========================================================================
