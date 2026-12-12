@@ -501,17 +501,50 @@ main() {
     local doctor_final_start
     doctor_final_start=$(date +%s)
     printf '\n==> brew doctor (after cleanup)\n    $ env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor\n'
+    local doctor_final_out=''
     if [ "$DRY_RUN" != "1" ]; then
-        run_limited "${MAC_ROUTINE_DOCTOR_TIMEOUT:-120}" env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor
+        doctor_final_out="$(run_limited "${MAC_ROUTINE_DOCTOR_TIMEOUT:-120}" env HOMEBREW_NO_AUTO_UPDATE=1 brew doctor 2>&1)"
         doctor_final_rc=$?
+        printf '%s\n' "$doctor_final_out"
         printf '    exit %d\n' "$doctor_final_rc"
     fi
     printf '    elapsed %ds\n' "$(($(date +%s) - doctor_final_start))"
     if [ "$doctor_first_rc" -ne 0 ] && [ "$doctor_final_rc" -eq 0 ]; then
         printf 'WARN  brew doctor found a problem before cleanup; cleanup fixed it\n'
     elif [ "$doctor_final_rc" -ne 0 ]; then
-        printf 'FAIL  brew doctor still reports a problem after cleanup\n'
-        FAILED_STEPS+=('brew doctor after cleanup')
+        # Homebrew 7.0.21 restored the duplicate-name doctor checks. A tap
+        # formula or cask sharing a name with core is a maintainer debugging
+        # notice, not a broken install. Excuse that one condition only: exit 1
+        # (brew's findings code) with nothing but those two warning headers.
+        # A timeout, another Warning/Error line, or no warning text still fails.
+        local other_warning=0
+        local allowed_seen=0
+        local shadowed=''
+        local line
+        while IFS= read -r line; do
+            case "$line" in
+                'Warning: The following casks have the same name as core casks:' | \
+                    'Warning: The following formulae have the same name as core formulae:')
+                    allowed_seen=1
+                    ;;
+                'Warning:'* | 'Error:'*) other_warning=1 ;;
+                '  '*/*)
+                    case "$line" in
+                        '  brew '*) ;;
+                        *) shadowed="${shadowed:+$shadowed, }${line#  }" ;;
+                    esac
+                    ;;
+            esac
+        done <<EOF
+$doctor_final_out
+EOF
+        if [ "$doctor_final_rc" -ne 1 ] || [ "$other_warning" -ne 0 ] || [ "$allowed_seen" -eq 0 ]; then
+            printf 'FAIL  brew doctor still reports a problem after cleanup\n'
+            FAILED_STEPS+=('brew doctor after cleanup')
+        else
+            printf 'INFO  brew doctor reports only tap names shared with core; no FAILED step\n'
+            [ -n "$shadowed" ] && printf '      %s\n' "$shadowed"
+        fi
     fi
 
     printf '\n==> final Ruby/gem health\n'
