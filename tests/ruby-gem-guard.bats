@@ -643,7 +643,7 @@ EOF
     # The exact topgrade argument list of the direct (foreground) step call:
     # --no-ask-retry (no retry prompt on ordinary failures) and the disable set
     # that keeps Homebrew owning node/npm and blocking sudo upgrades.
-    grep -q 'topgrade --yes --no-ask-retry --disable gem --disable ruby_gems --disable microsoft_office --disable system --disable node' "${RT}/calls"
+    grep -q 'topgrade --yes --no-ask-retry --disable gem --disable ruby_gems --disable microsoft_office --disable system --disable node --disable pipx' "${RT}/calls"
 }
 
 @test "mac-routine names a failed step and exits non-zero" {
@@ -1007,11 +1007,168 @@ BREW
     [[ "$output" == *"finished WITH FAILED STEPS"* ]]
 }
 
+@test "brew doctor tap-name warnings only are INFO, not a FAILED step" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    cat <<'DOC'
+Please note that these warnings are just used to help the Homebrew maintainers
+with debugging if you file an issue. If everything you use Homebrew for is
+working fine: please don't worry or file an issue; just ignore this. Thanks!
+
+Warning: The following casks have the same name as core casks:
+  anomalyco/tap/spaceman
+
+Some of these can be resolved with:
+  brew untap anomalyco/tap
+
+Warning: The following formulae have the same name as core formulae:
+  anomalyco/tap/bgrep
+  anomalyco/tap/opencode
+  hashicorp/tap/consul-template
+  hashicorp/tap/levant
+  hashicorp/tap/nomad-pack
+  hashicorp/tap/terraform-ls
+
+Their taps are in use, so you must use these full names throughout Homebrew.
+DOC
+    exit 1
+    ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"INFO  brew doctor reports only tap names shared with core; no FAILED step"* ]]
+    [[ "$output" == *"      anomalyco/tap/spaceman, anomalyco/tap/bgrep, anomalyco/tap/opencode"* ]]
+    [[ "$output" != *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+    [[ "$output" == *"finished; no ownership or version drift at any step"* ]]
+}
+
+@test "brew doctor tap-name warnings plus another warning are a FAILED step" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    echo "Warning: The following formulae have the same name as core formulae:"
+    echo "  anomalyco/tap/bgrep"
+    echo "Warning: broken symlinks"
+    exit 1
+    ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+    [[ "$output" == *"finished WITH FAILED STEPS"* ]]
+}
+
+@test "brew doctor exit 0 stays a clean pass" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor) echo "Your system is ready to brew."; exit 0 ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+    [[ "$output" != *"INFO  brew doctor reports only tap names shared with core"* ]]
+    [[ "$output" == *"finished; no ownership or version drift at any step"* ]]
+}
+
+@test "brew doctor non-zero without a Warning line is still a FAILED step" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor) echo "brew: doctor crashed"; exit 1 ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+}
+
+@test "brew doctor Error line is still a FAILED step" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    echo "Warning: The following formulae have the same name as core formulae:"
+    echo "  anomalyco/tap/bgrep"
+    echo "Error: a real doctor error"
+    exit 1
+    ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+}
+
+@test "brew doctor timeout with tap-name warnings is still a FAILED step" {
+    setup_routine
+    cat >"${RT}/bin/brew" <<BREW
+#!/bin/sh
+echo "brew \$*" >> "${CALLS}"
+case "\$1" in
+  doctor)
+    echo "Warning: The following formulae have the same name as core formulae:"
+    echo "  anomalyco/tap/bgrep"
+    exit 124
+    ;;
+  cleanup) exit 0 ;;
+  link) exit 0 ;;
+esac
+exit 0
+BREW
+    chmod +x "${RT}/bin/brew"
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"FAIL  brew doctor still reports a problem after cleanup"* ]]
+}
+
 @test "topgrade disables the node step so Homebrew owns npm" {
     setup_routine
     run bash "${SCRIPTS_DIR}/mac-routine.sh"
     grep -q -- '--disable node' "${RT}/calls"
     grep -q -- '--disable gem' "${RT}/calls"
+}
+
+@test "topgrade disables the pipx step" {
+    setup_routine
+    run bash "${SCRIPTS_DIR}/mac-routine.sh"
+    grep -q -- '--disable pipx' "${RT}/calls"
 }
 
 # ===========================================================================
