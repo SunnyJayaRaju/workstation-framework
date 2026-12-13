@@ -20,9 +20,10 @@ load test_helper
     [[ "$output" == *">= $ver"* ]]
 }
 
-@test "check-tool-version.sh passes when installed version is newer than the floor" {
-    run bash "${SCRIPTS_DIR}/check-tool-version.sh" shfmt 3.14.1
+@test "check-tool-version.sh passes when the floor is below the installed version" {
+    run bash "${SCRIPTS_DIR}/check-tool-version.sh" shfmt 0.0.0
     [ "$status" -eq 0 ]
+    [[ "$output" == *">= 0.0.0"* ]]
 }
 
 @test "check-tool-version.sh fails when the floor is newer than the installed version" {
