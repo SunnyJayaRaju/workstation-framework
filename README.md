@@ -492,8 +492,8 @@ per-invocation:
 ALLOW_RISKY_GEM=1 sudo gem install <name>
 ```
 
-Run `bash ~/Developer/Tools/scripts/verify-setup.sh` afterwards and read the
-**Ruby/gem health** section.
+Run `bash ~/Developer/Workstation-Checks-And-Automation/scripts/verify-setup.sh` afterwards
+and read the **Ruby/gem health** section.
 
 #### What the Harness Checks
 
