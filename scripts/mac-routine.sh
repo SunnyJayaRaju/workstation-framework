@@ -417,6 +417,12 @@ main() {
         printf '\n(no container runtime is answering; Containers step disabled to avoid the retry prompt)\n'
         tg+=(--disable containers)
     fi
+    # topgrade's Skills step runs /opt/homebrew/bin/npx, whose shebang is
+    # "#!/usr/bin/env node". Homebrew node 26.15.1 fails HTTPS requests with
+    # EBADF on this network, while node 24.12.0 in /usr/local/bin completes
+    # the same registry request in ~110ms. Put /usr/local/bin first so that
+    # step resolves the working node without changing any tool or version.
+    export PATH="/usr/local/bin:$PATH"
     local node_linked_before
     if node_links_ok; then node_linked_before='linked'; else node_linked_before='unlinked'; fi
     printf 'node state before topgrade: %s\n' "$node_linked_before"
